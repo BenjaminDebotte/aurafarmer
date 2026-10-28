@@ -1,18 +1,18 @@
 // ==UserScript==
 // @name         f-albert: TryRiot Autopilot & Assistant
 // @namespace    https://github.com/bdebotte/f-albert
-// @version      1.0.0
+// @version      1.1.0
 // @description  Automated solver and autopilot for TryRiot training missions powered by local Pi engine
 // @match        https://app.tryriot.com/*
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @grant        GM_notification
 // @run-at       document-idle
 // ==/UserScript==
 
 (function () {
   'use strict';
 
-  // --- Configuration & State ---
   const CONFIG = {
     wsUrl: 'ws://127.0.0.1:8765',
     httpUrl: 'http://127.0.0.1:8765/solve',
@@ -27,22 +27,19 @@
     ws: null,
     processing: false,
     lastQuestionHash: null,
-    lastActionTime: 0,
     log: [],
   };
 
-  // Phrases indicating simple dialogue advancement (not a quiz evaluation)
-  const CONTINUATION_PHRASES = [
-    'so…', 'so...', 'continue', 'continuer', 'next', 'suivant',
-    'got it', 'compris', "let's go", "c'est parti", "i'm ready", "je suis prêt",
-    'understood', 'understands', 'okay', 'ok', 'start', 'commencer',
-    'so what', 'what next', 'then?'
-  ];
+  const CONTINUATION_RE = /\b(so[….]?|continue|next|suivant|got it|compris|let's go|c'est parti|ready|prêt|understood|okay|ok|start|commencer|then\?)\b/i;
+  const isVisible = el => !!el.offsetParent;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const unlock = (delay = 1000) => setTimeout(() => { STATE.processing = false; }, delay);
 
   function getJitterDelay() {
     return Math.floor(Math.random() * (CONFIG.maxDelayMs - CONFIG.minDelayMs + 1)) + CONFIG.minDelayMs;
   }
 
+  // --- Safe HUD Logger (Zero XSS) ---
   function addLog(msg, color = '#ffffff') {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     STATE.log.unshift({ time, msg, color });
@@ -50,7 +47,28 @@
     renderHudLog();
   }
 
-  // --- WebSocket Bridge Client ---
+  function renderHudLog() {
+    const container = document.getElementById('f-albert-log');
+    if (!container) return;
+    container.replaceChildren();
+
+    for (const item of STATE.log) {
+      const row = document.createElement('div');
+      const timeSpan = document.createElement('span');
+      timeSpan.style.color = '#777';
+      timeSpan.textContent = `[${item.time}] `;
+
+      const msgSpan = document.createElement('span');
+      msgSpan.style.color = item.color;
+      msgSpan.textContent = item.msg;
+
+      row.appendChild(timeSpan);
+      row.appendChild(msgSpan);
+      container.appendChild(row);
+    }
+  }
+
+  // --- WebSocket Bridge & One-Time Startup Probe ---
   function connectWebSocket() {
     if (STATE.ws && (STATE.ws.readyState === WebSocket.OPEN || STATE.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -62,7 +80,7 @@
       STATE.ws.onopen = () => {
         STATE.connected = true;
         updateHudStatus(true);
-        addLog('Connected to f-albert (Pi)', '#00e676');
+        addLog('Connected to f-albert daemon', '#00e676');
       };
 
       STATE.ws.onmessage = (event) => {
@@ -86,14 +104,29 @@
         STATE.connected = false;
         updateHudStatus(false);
       };
-    } catch (e) {
+    } catch {
       STATE.connected = false;
       updateHudStatus(false);
       setTimeout(connectWebSocket, 3000);
     }
   }
 
-  // Fallback REST solver if WS is ever down
+  function checkDaemonOnStartup() {
+    setTimeout(() => {
+      if (!STATE.connected) {
+        addLog('Daemon offline! Run "npm start"', '#ff5252');
+        if (typeof GM_notification === 'function') {
+          GM_notification({
+            title: '⚡ f-albert Daemon Offline',
+            text: 'Run "npm start" in the f-albert project directory to enable the Pi AI solver.',
+            timeout: 7000,
+          });
+        }
+      }
+    }, 2500);
+  }
+
+  // Fallback REST solver
   async function solveViaRest(question, choices) {
     const res = await fetch(CONFIG.httpUrl, {
       method: 'POST',
@@ -103,36 +136,26 @@
     return await res.json();
   }
 
-  // --- DOM Scanner & Actions ---
+  // --- DOM Extraction ---
   function findInteractiveElements() {
-    // Collect clickable elements on screen
-    const allButtons = Array.from(document.querySelectorAll('button, [role="button"]'))
-      .filter(el => {
-        if (!el.offsetParent) return false; // must be visible
-        const text = el.innerText?.trim();
-        if (!text) return false;
-        if (text.includes('Disable sound') || text === 'Send' || text.includes('f-albert')) return false;
-        return true;
-      });
-
-    return allButtons;
+    return Array.from(document.querySelectorAll('button, [role="button"]'))
+      .filter(el => isVisible(el) && el.innerText?.trim() && !/Disable sound|Send|f-albert/i.test(el.innerText));
   }
 
   function getLatestAlbertMessage() {
-    // Look for chat message bubbles or speech prompts
-    const candidateNodes = Array.from(document.querySelectorAll('p, [class*="bubble"], [class*="message"], [class*="text"], [class*="dialogue"]'))
-      .filter(el => el.offsetParent !== null)
-      .map(el => el.innerText?.trim())
-      .filter(t => t && t.length > 10 && !t.includes('f-albert') && !t.includes('Disable sound'));
-
-    return candidateNodes.slice(-3).join('\n') || 'What is the most secure cybersecurity choice?';
+    const msgs = Array.from(document.querySelectorAll('p, [class*="bubble"], [class*="message"], [class*="text"], [class*="dialogue"]'))
+      .filter(el => isVisible(el) && el.innerText?.trim().length > 10 && !/f-albert|Disable sound/i.test(el.innerText))
+      .map(el => el.innerText.trim());
+    return msgs.slice(-3).join('\n') || 'What is the most secure cybersecurity choice?';
   }
 
-  function checkAndAct() {
-    if (STATE.processing) return;
+  function getScreenHash(questionText, choices) {
+    return `${questionText}:::${choices.join('||')}`;
+  }
 
-    const now = Date.now();
-    if (now - STATE.lastActionTime < 1000) return; // cooldown guard
+  // --- Main Autopilot Loop ---
+  async function checkAndAct() {
+    if (STATE.processing) return;
 
     const buttons = findInteractiveElements();
     if (buttons.length === 0) return;
@@ -140,117 +163,113 @@
     // CASE 1: Single Continuation Button (Dialogue Mode)
     if (buttons.length === 1) {
       const btn = buttons[0];
-      const text = btn.innerText.trim().toLowerCase();
-      const isContinuation = CONTINUATION_PHRASES.some(phrase => text.includes(phrase));
+      const text = btn.innerText.trim();
 
-      if (isContinuation && CONFIG.autoDialogue) {
+      if (CONTINUATION_RE.test(text) && CONFIG.autoDialogue) {
         STATE.processing = true;
         const delay = getJitterDelay();
-        addLog(`Advancing dialogue ("${btn.innerText.trim()}")...`, '#ffd54f');
+        addLog(`Advancing dialogue ("${text}")...`, '#ffd54f');
 
-        setTimeout(() => {
-          btn.click();
-          STATE.lastActionTime = Date.now();
-          STATE.processing = false;
-        }, delay);
+        await sleep(delay);
+        const liveButtons = findInteractiveElements();
+        if (liveButtons[0] && liveButtons[0].isConnected) {
+          liveButtons[0].click();
+        }
+        unlock(800);
         return;
       }
     }
 
-    // CASE 2: Multi-choice Quiz / Evaluation Question
+    // CASE 2: Multi-choice Quiz Question
     if (buttons.length >= 2) {
       const choices = buttons.map(b => b.innerText.trim());
       const questionText = getLatestAlbertMessage();
-      const questionHash = `${questionText}:::${choices.join('||')}`;
+      const questionHash = getScreenHash(questionText, choices);
 
-      if (questionHash === STATE.lastQuestionHash) {
-        return; // Already solved/handling this exact screen
-      }
+      if (questionHash === STATE.lastQuestionHash) return;
 
-      // Check if this looks like a choice set (options with meaningful text)
-      const isQuiz = choices.every(c => c.length > 2) && !choices.some(c => c.toLowerCase().includes('sound'));
+      const isQuiz = choices.every(c => c.length > 2) && !choices.some(c => /sound/i.test(c));
       if (!isQuiz) return;
 
       STATE.processing = true;
       STATE.lastQuestionHash = questionHash;
       addLog(`Sending quiz question (${choices.length} options) to Pi...`, '#80d8ff');
 
-      // Highlight options as scanning
-      buttons.forEach(b => {
-        b.style.transition = 'all 0.3s';
-        b.style.boxShadow = '0 0 5px rgba(0, 188, 212, 0.4)';
-      });
+      buttons.forEach(b => b.classList.add('fa-scan'));
 
       if (STATE.connected && STATE.ws?.readyState === WebSocket.OPEN) {
         STATE.ws.send(JSON.stringify({
           type: 'solve',
           id: questionHash,
           question: questionText,
-          choices: choices
+          choices: choices,
         }));
       } else {
-        // Fallback to REST
         solveViaRest(questionText, choices)
           .then(data => handleAnswerResponse({ ...data, id: questionHash }))
           .catch(err => {
             addLog(`Error solving: ${err.message}`, '#ff5252');
-            STATE.processing = false;
+            STATE.lastQuestionHash = null; // Clear lock to allow retry
+            unlock(0);
           });
       }
     }
   }
 
-  function handleAnswerResponse(data) {
+  async function handleAnswerResponse(data) {
+    // 1. Validate response status
     if (data.status !== 'success' || typeof data.choice_index !== 'number') {
       addLog(`Failed to solve: ${data.error || 'Unknown error'}`, '#ff5252');
-      STATE.processing = false;
+      STATE.lastQuestionHash = null; // Allow retry on failure
+      unlock(0);
       return;
     }
 
-    const buttons = findInteractiveElements();
-    const targetBtn = buttons[data.choice_index];
+    // 2. Cross-screen transition check: ensure screen hasn't changed while solving
+    const currentButtons = findInteractiveElements();
+    const currentText = getLatestAlbertMessage();
+    const currentHash = getScreenHash(currentText, currentButtons.map(b => b.innerText.trim()));
 
-    if (!targetBtn) {
-      addLog(`Target choice [${data.choice_index}] not found on screen`, '#ff5252');
-      STATE.processing = false;
+    if (data.id && data.id !== currentHash) {
+      addLog('Screen transitioned during solve. Discarded stale answer.', '#ffb74d');
+      unlock(0);
       return;
     }
 
+    // 3. Highlight choice
     addLog(`Pi chose [${data.choice_index}]: "${data.choice_text?.slice(0, 25)}..."`, '#69f0ae');
-
-    // Visual feedback on the chosen button
-    buttons.forEach((b, i) => {
-      if (i === data.choice_index) {
-        b.style.border = '2px solid #00e676';
-        b.style.boxShadow = '0 0 15px rgba(0, 230, 118, 0.6)';
-        b.style.backgroundColor = 'rgba(0, 230, 118, 0.15)';
-      } else {
-        b.style.opacity = '0.6';
-        b.style.boxShadow = 'none';
-      }
+    currentButtons.forEach((b, i) => {
+      b.classList.remove('fa-scan');
+      b.classList.toggle('fa-pick', i === data.choice_index);
+      b.classList.toggle('fa-dim', i !== data.choice_index);
     });
 
+    // 4. Click & Confirm
     if (CONFIG.autoAnswer) {
-      const delay = getJitterDelay();
-      setTimeout(() => {
+      await sleep(getJitterDelay());
+
+      // Re-query buttons to avoid detached DOM node references
+      const liveButtons = findInteractiveElements();
+      const targetBtn = liveButtons[data.choice_index];
+
+      if (targetBtn && targetBtn.isConnected) {
         targetBtn.click();
         addLog(`Clicked answer! (${data.reason || 'Optimal'})`, '#b9f6ca');
 
-        // Look for a secondary "Submit" or "Confirm" button if TryRiot requires confirmation
-        setTimeout(() => {
-          const confirmBtn = Array.from(document.querySelectorAll('button'))
-            .find(b => b.offsetParent !== null && /submit|confirmer|validate|valider|ok|done/i.test(b.innerText.trim()));
-          if (confirmBtn) {
-            confirmBtn.click();
-          }
-          STATE.lastActionTime = Date.now();
-          STATE.processing = false;
-        }, 600);
-      }, delay);
+        await sleep(600);
+        const confirmBtn = Array.from(document.querySelectorAll('button'))
+          .find(b => isVisible(b) && /\b(submit|confirmer|validate|valider|ok|done)\b/i.test(b.innerText.trim()));
+        if (confirmBtn && confirmBtn.isConnected) {
+          confirmBtn.click();
+        }
+      } else {
+        addLog('Target button detached before click', '#ff5252');
+      }
     } else {
       addLog(`Assist Mode: highlighted choice ${data.choice_index}`, '#ffd740');
-      STATE.processing = false;
     }
+
+    unlock(1000);
   }
 
   // --- Floating Control HUD UI ---
@@ -275,7 +294,7 @@
           <input type="checkbox" id="f-albert-auto-answer" ${CONFIG.autoAnswer ? 'checked' : ''}>
           <span>Autopilot (Auto-Click Quiz)</span>
         </label>
-        <div style="font-size: 11px; margin-top: 6px; color: #aaa; display: flex; justify-content: space-between;">
+        <div style="font-size: 11px; margin-top: 4px; color: #888; display: flex; justify-content: space-between;">
           <span>Delay: 1.0s - 4.0s jitter</span>
           <span style="color: #64b5f6;">Pi Engine</span>
         </div>
@@ -290,7 +309,7 @@
         bottom: 18px;
         right: 18px;
         width: 290px;
-        background: rgba(18, 18, 24, 0.92);
+        background: rgba(18, 18, 24, 0.94);
         backdrop-filter: blur(10px);
         color: #f0f0f0;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -310,42 +329,17 @@
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         gap: 6px;
       }
-      #f-albert-dot {
-        font-size: 14px;
-        color: #ff5252;
-      }
-      #f-albert-status {
-        font-size: 11px;
-        color: #aaa;
-        flex: 1;
-      }
-      #f-albert-min-btn {
-        background: transparent;
-        border: none;
-        color: #aaa;
-        cursor: pointer;
-        font-size: 16px;
-        padding: 0 4px;
-      }
+      #f-albert-dot { font-size: 14px; color: #ff5252; }
+      #f-albert-status { font-size: 11px; color: #aaa; flex: 1; }
+      #f-albert-min-btn { background: transparent; border: none; color: #aaa; cursor: pointer; font-size: 16px; padding: 0 4px; }
       #f-albert-min-btn:hover { color: #fff; }
-      #f-albert-body {
-        padding: 10px 12px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .f-albert-toggle {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        cursor: pointer;
-        font-size: 12px;
-      }
+      #f-albert-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .f-albert-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
       .f-albert-toggle input { cursor: pointer; }
       #f-albert-log {
         margin-top: 4px;
         padding: 6px;
-        background: rgba(0, 0, 0, 0.35);
+        background: rgba(0, 0, 0, 0.4);
         border-radius: 6px;
         height: 75px;
         overflow-y: auto;
@@ -355,23 +349,25 @@
         flex-direction: column;
         gap: 2px;
       }
+      /* Scoped highlight styles */
+      .fa-scan { box-shadow: 0 0 6px rgba(0, 188, 212, 0.5) !important; transition: all 0.3s !important; }
+      .fa-pick { border: 2px solid #00e676 !important; box-shadow: 0 0 16px rgba(0, 230, 118, 0.7) !important; background: rgba(0, 230, 118, 0.15) !important; }
+      .fa-dim { opacity: 0.55 !important; }
     `;
 
     document.head.appendChild(style);
     document.body.appendChild(hud);
 
-    // Event Listeners
-    document.getElementById('f-albert-auto-dialogue').addEventListener('change', (e) => {
-      CONFIG.autoDialogue = e.target.checked;
-      GM_setValue('autoDialogue', CONFIG.autoDialogue);
-      addLog(`Auto-Dialogue: ${CONFIG.autoDialogue ? 'ON' : 'OFF'}`);
-    });
+    function bindToggle(id, key, label) {
+      document.getElementById(id).addEventListener('change', e => {
+        CONFIG[key] = e.target.checked;
+        GM_setValue(key, CONFIG[key]);
+        addLog(`${label}: ${CONFIG[key] ? 'ON' : 'OFF'}`);
+      });
+    }
 
-    document.getElementById('f-albert-auto-answer').addEventListener('change', (e) => {
-      CONFIG.autoAnswer = e.target.checked;
-      GM_setValue('autoAnswer', CONFIG.autoAnswer);
-      addLog(`Autopilot: ${CONFIG.autoAnswer ? 'ON (Auto-Click)' : 'OFF (Assist Only)'}`);
-    });
+    bindToggle('f-albert-auto-dialogue', 'autoDialogue', 'Auto-Dialogue');
+    bindToggle('f-albert-auto-answer', 'autoAnswer', 'Autopilot');
 
     let minimized = false;
     document.getElementById('f-albert-min-btn').addEventListener('click', () => {
@@ -386,32 +382,15 @@
     const status = document.getElementById('f-albert-status');
     if (!dot || !status) return;
 
-    if (connected) {
-      dot.style.color = '#00e676';
-      status.textContent = 'Pi Online';
-      status.style.color = '#00e676';
-    } else {
-      dot.style.color = '#ff5252';
-      status.textContent = 'Pi Offline';
-      status.style.color = '#ff5252';
-    }
+    dot.style.color = connected ? '#00e676' : '#ff5252';
+    status.textContent = connected ? 'Pi Online' : 'Pi Offline';
+    status.style.color = connected ? '#00e676' : '#ff5252';
   }
 
-  function renderHudLog() {
-    const container = document.getElementById('f-albert-log');
-    if (!container) return;
-    container.innerHTML = STATE.log
-      .map(item => `<div><span style="color:#777;">[${item.time}]</span> <span style="color:${item.color}">${item.msg}</span></div>`)
-      .join('');
-  }
-
-  // --- Bootstrapper ---
   function init() {
-    console.log('[f-albert] Injecting TryRiot Autopilot & Assistant...');
     injectHud();
     connectWebSocket();
-
-    // Observe DOM mutations & poll gently every 800ms
+    checkDaemonOnStartup();
     setInterval(checkAndAct, 800);
   }
 

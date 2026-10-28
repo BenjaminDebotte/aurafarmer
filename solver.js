@@ -1,32 +1,48 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 
-// In-memory cache to avoid re-querying identical questions
+const MAX_CACHE_ENTRIES = 200;
 const cache = new Map();
 
-function generateCacheKey(question, choices) {
-  const normQ = (question || "").trim().toLowerCase();
-  const normC = (choices || []).map(c => (c || "").trim().toLowerCase()).join("||");
-  return `${normQ}:::${normC}`;
+function runPi(prompt, timeoutMs = 20000) {
+  return new Promise((resolve, reject) => {
+    const child = execFile("pi", [
+      "--no-session",
+      "--no-tools",
+      "--no-extensions",
+      "-p",
+      "--",
+      prompt,
+    ], {
+      timeout: timeoutMs,
+      maxBuffer: 1024 * 1024,
+      env: process.env,
+    }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(stderr || err.message));
+      resolve(stdout);
+    });
+    // Immediately end stdin pipe so pi does not block waiting for EOF
+    child.stdin.end();
+  });
 }
 
-export function solveQuestion(question, choices) {
-  return new Promise((resolve, reject) => {
-    if (!question || !Array.isArray(choices) || choices.length === 0) {
-      return reject(new Error("Invalid question or choices provided."));
-    }
+export async function solveQuestion(question, choices, timeoutMs = 20000) {
+  if (!question || !Array.isArray(choices) || choices.length === 0) {
+    throw new Error("Invalid question or choices provided.");
+  }
 
-    const cacheKey = generateCacheKey(question, choices);
-    if (cache.has(cacheKey)) {
-      const cached = cache.get(cacheKey);
-      console.log(`[Cache Hit] Reusing cached answer for: "${question.slice(0, 45)}..." -> Choice ${cached.choice_index}`);
-      return resolve({ ...cached, cached: true });
-    }
+  const cacheKey = JSON.stringify([
+    question.trim().toLowerCase(),
+    choices.map(c => c.trim().toLowerCase()),
+  ]);
 
-    const formattedChoices = choices
-      .map((c, idx) => `${idx}: ${c}`)
-      .join("\n");
+  if (cache.has(cacheKey)) {
+    const cached = cache.get(cacheKey);
+    console.log(`[Cache Hit] "${question.slice(0, 45)}..." -> Choice ${cached.choice_index}`);
+    return { ...cached, cached: true };
+  }
 
-    const prompt = `You are an automated corporate cybersecurity awareness solver.
+  const formattedChoices = choices.map((c, idx) => `${idx}: ${c}`).join("\n");
+  const prompt = `You are an automated corporate cybersecurity awareness solver.
 Choose the single safest and most compliant choice.
 
 Question:
@@ -41,60 +57,37 @@ Output ONLY valid JSON in this exact shape:
   "reason": "<short explanation, max 15 words>"
 }`;
 
-    console.log(`[Pi Query] Solving: "${question.slice(0, 50)}..." (${choices.length} choices)`);
-    const startTime = Date.now();
+  console.log(`[Pi Query] Solving: "${question.slice(0, 50)}..." (${choices.length} choices)`);
+  const startTime = Date.now();
 
-    const proc = spawn("pi", [
-      "--no-session",
-      "--no-tools",
-      "--no-extensions",
-      "-p",
-      "--",
-      prompt,
-    ], {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
-    });
+  const stdout = await runPi(prompt, timeoutMs);
 
-    let stdout = "";
-    let stderr = "";
+  // Extract JSON from code fence or non-greedy object match
+  const fenceMatch = stdout.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  const rawJson = fenceMatch ? fenceMatch[1] : (stdout.match(/\{[\s\S]*?"choice_index"[\s\S]*?\}/) || [null])[0];
+  if (!rawJson) {
+    throw new Error(`Failed to locate JSON response in model output: ${stdout}`);
+  }
 
-    proc.stdout.on("data", chunk => { stdout += chunk; });
-    proc.stderr.on("data", chunk => { stderr += chunk; });
+  const parsed = JSON.parse(rawJson);
+  if (typeof parsed.choice_index !== "number" || parsed.choice_index < 0 || parsed.choice_index >= choices.length) {
+    throw new Error(`Invalid choice_index: ${parsed.choice_index} for ${choices.length} choices`);
+  }
 
-    proc.on("error", err => reject(err));
+  const elapsed = Date.now() - startTime;
+  const result = {
+    choice_index: parsed.choice_index,
+    choice_text: choices[parsed.choice_index],
+    reason: parsed.reason || "Selected best security answer",
+    elapsed_ms: elapsed,
+  };
 
-    proc.on("close", code => {
-      const elapsed = Date.now() - startTime;
-      if (code !== 0) {
-        return reject(new Error(`pi process exited with code ${code}: ${stderr}`));
-      }
+  console.log(`[Pi Solved] Choice ${result.choice_index} (${result.reason}) [${elapsed}ms]`);
 
-      // Extract JSON block
-      const jsonMatch = stdout.match(/\{[\s\S]*"choice_index"[\s\S]*\}/);
-      if (!jsonMatch) {
-        return reject(new Error(`Failed to locate JSON response in model output: ${stdout}`));
-      }
-
-      try {
-        const parsed = JSON.parse(jsonMatch[0]);
-        if (typeof parsed.choice_index !== "number" || parsed.choice_index < 0 || parsed.choice_index >= choices.length) {
-          return reject(new Error(`Invalid choice_index: ${parsed.choice_index} for ${choices.length} choices`));
-        }
-
-        const result = {
-          choice_index: parsed.choice_index,
-          choice_text: choices[parsed.choice_index],
-          reason: parsed.reason || "Selected best security answer",
-          elapsed_ms: elapsed,
-        };
-
-        console.log(`[Pi Solved] Choice ${result.choice_index} (${result.reason}) [${elapsed}ms]`);
-        cache.set(cacheKey, result);
-        resolve(result);
-      } catch (err) {
-        reject(new Error(`JSON parse error on: ${jsonMatch[0]} (${err.message})`));
-      }
-    });
-  });
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
+  cache.set(cacheKey, result);
+  return result;
 }
