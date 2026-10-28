@@ -18,8 +18,8 @@
     httpUrl: 'http://127.0.0.1:8765/solve',
     autoDialogue: GM_getValue('autoDialogue', true),
     autoAnswer: GM_getValue('autoAnswer', true),
-    minDelayMs: GM_getValue('minDelayMs', 1200),
-    maxDelayMs: GM_getValue('maxDelayMs', 2200),
+    minDelayMs: GM_getValue('minDelayMs', 1000),
+    maxDelayMs: GM_getValue('maxDelayMs', 4000),
   };
 
   const STATE = {
@@ -276,7 +276,7 @@
           <span>Autopilot (Auto-Click Quiz)</span>
         </label>
         <div style="font-size: 11px; margin-top: 6px; color: #aaa; display: flex; justify-content: space-between;">
-          <span>Delay: ${CONFIG.minDelayMs / 1000}s - ${CONFIG.maxDelayMs / 1000}s</span>
+          <span>Delay: 1.0s - 4.0s jitter</span>
           <span style="color: #64b5f6;">Pi Engine</span>
         </div>
         <div id="f-albert-log"></div>
