@@ -1,0 +1,17 @@
+{
+  "name": "f-albert",
+  "version": "1.0.0",
+  "description": "Autonomous solver and assistant for TryRiot training missions using local Pi engine",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test:solve": "node -e 'import(\"./solver.js\").then(m => m.solveQuestion(\"What is phishing?\", [\"An email scam\", \"A sport\", \"A cooking technique\"]).then(console.log))'"
+  },
+  "keywords": ["tryriot", "albert", "automation", "tampermonkey", "pi"],
+  "author": "bdebotte",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
