@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         f-albert: TryRiot Autopilot & Assistant
 // @namespace    https://github.com/bdebotte/f-albert
-// @version      1.1.0
+// @version      1.1.2
 // @description  Automated solver and autopilot for TryRiot training missions powered by local Pi engine
 // @match        https://app.tryriot.com/*
 // @grant        GM_setValue
@@ -11,15 +11,15 @@
 // ==/UserScript==
 
 (function () {
-  'use strict';
+  "use strict";
 
   const CONFIG = {
-    wsUrl: 'ws://127.0.0.1:8765',
-    httpUrl: 'http://127.0.0.1:8765/solve',
-    autoDialogue: GM_getValue('autoDialogue', true),
-    autoAnswer: GM_getValue('autoAnswer', true),
-    minDelayMs: GM_getValue('minDelayMs', 1000),
-    maxDelayMs: GM_getValue('maxDelayMs', 4000),
+    wsUrl: "ws://127.0.0.1:8765",
+    httpUrl: "http://127.0.0.1:8765/solve",
+    autoDialogue: GM_getValue("autoDialogue", true),
+    autoAnswer: GM_getValue("autoAnswer", true),
+    minDelayMs: GM_getValue("minDelayMs", 1000),
+    maxDelayMs: GM_getValue("maxDelayMs", 4000),
   };
 
   const STATE = {
@@ -30,35 +30,46 @@
     log: [],
   };
 
-  const CONTINUATION_RE = /\b(so[….]?|continue|next|suivant|got it|compris|let's go|c'est parti|ready|prêt|understood|okay|ok|start|commencer|then\?)\b/i;
-  const isVisible = el => !!el.offsetParent;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const unlock = (delay = 1000) => setTimeout(() => { STATE.processing = false; }, delay);
+  const CONTINUATION_RE =
+    /\b(so[….]?|continue|next|suivant|got it|compris|let's go|c'est parti|ready|prêt|understood|okay|ok|start|commencer|then\?)\b/i;
+  const isVisible = (el) => !!el.offsetParent;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const unlock = (delay = 1000) =>
+    setTimeout(() => {
+      STATE.processing = false;
+    }, delay);
 
   function getJitterDelay() {
-    return Math.floor(Math.random() * (CONFIG.maxDelayMs - CONFIG.minDelayMs + 1)) + CONFIG.minDelayMs;
+    return (
+      Math.floor(Math.random() * (CONFIG.maxDelayMs - CONFIG.minDelayMs + 1)) +
+      CONFIG.minDelayMs
+    );
   }
 
   // --- Safe HUD Logger (Zero XSS) ---
-  function addLog(msg, color = '#ffffff') {
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  function addLog(msg, color = "#ffffff") {
+    const time = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
     STATE.log.unshift({ time, msg, color });
     if (STATE.log.length > 8) STATE.log.pop();
     renderHudLog();
   }
 
   function renderHudLog() {
-    const container = document.getElementById('f-albert-log');
+    const container = document.getElementById("f-albert-log");
     if (!container) return;
     container.replaceChildren();
 
     for (const item of STATE.log) {
-      const row = document.createElement('div');
-      const timeSpan = document.createElement('span');
-      timeSpan.style.color = '#777';
+      const row = document.createElement("div");
+      const timeSpan = document.createElement("span");
+      timeSpan.style.color = "#777";
       timeSpan.textContent = `[${item.time}] `;
 
-      const msgSpan = document.createElement('span');
+      const msgSpan = document.createElement("span");
       msgSpan.style.color = item.color;
       msgSpan.textContent = item.msg;
 
@@ -70,7 +81,11 @@
 
   // --- WebSocket Bridge & One-Time Startup Probe ---
   function connectWebSocket() {
-    if (STATE.ws && (STATE.ws.readyState === WebSocket.OPEN || STATE.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      STATE.ws &&
+      (STATE.ws.readyState === WebSocket.OPEN ||
+        STATE.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
@@ -80,17 +95,17 @@
       STATE.ws.onopen = () => {
         STATE.connected = true;
         updateHudStatus(true);
-        addLog('Connected to f-albert daemon', '#00e676');
+        addLog("Connected to f-albert daemon", "#00e676");
       };
 
       STATE.ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type === 'answer') {
+          if (data.type === "answer") {
             handleAnswerResponse(data);
           }
         } catch (e) {
-          console.error('[f-albert] WS parse error:', e);
+          console.error("[f-albert] WS parse error:", e);
         }
       };
 
@@ -114,10 +129,10 @@
   function checkDaemonOnStartup() {
     setTimeout(() => {
       if (!STATE.connected) {
-        addLog('Daemon offline! Run "npm start"', '#ff5252');
-        if (typeof GM_notification === 'function') {
+        addLog('Daemon offline! Run "npm start"', "#ff5252");
+        if (typeof GM_notification === "function") {
           GM_notification({
-            title: '⚡ f-albert Daemon Offline',
+            title: "⚡ f-albert Daemon Offline",
             text: 'Run "npm start" in the f-albert project directory to enable the Pi AI solver.',
             timeout: 7000,
           });
@@ -129,8 +144,8 @@
   // Fallback REST solver
   async function solveViaRest(question, choices) {
     const res = await fetch(CONFIG.httpUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, choices }),
     });
     return await res.json();
@@ -138,19 +153,38 @@
 
   // --- DOM Extraction ---
   function findInteractiveElements() {
-    return Array.from(document.querySelectorAll('button, [role="button"]'))
-      .filter(el => isVisible(el) && el.innerText?.trim() && !/Disable sound|Send|f-albert/i.test(el.innerText));
+    return Array.from(
+      document.querySelectorAll('button, [role="button"]'),
+    ).filter(
+      (el) =>
+        !el.closest("#f-albert-hud") &&
+        isVisible(el) &&
+        el.innerText?.trim() &&
+        !/Disable sound|Send|f-albert/i.test(el.innerText),
+    );
   }
 
   function getLatestAlbertMessage() {
-    const msgs = Array.from(document.querySelectorAll('p, [class*="bubble"], [class*="message"], [class*="text"], [class*="dialogue"]'))
-      .filter(el => isVisible(el) && el.innerText?.trim().length > 10 && !/f-albert|Disable sound/i.test(el.innerText))
-      .map(el => el.innerText.trim());
-    return msgs.slice(-3).join('\n') || 'What is the most secure cybersecurity choice?';
+    const msgs = Array.from(
+      document.querySelectorAll(
+        'p, [class*="bubble"], [class*="message"], [class*="text"], [class*="dialogue"]',
+      ),
+    )
+      .filter(
+        (el) =>
+          isVisible(el) &&
+          el.innerText?.trim().length > 10 &&
+          !/f-albert|Disable sound/i.test(el.innerText),
+      )
+      .map((el) => el.innerText.trim());
+    return (
+      msgs.slice(-3).join("\n") ||
+      "What is the most secure cybersecurity choice?"
+    );
   }
 
   function getScreenHash(questionText, choices) {
-    return `${questionText}:::${choices.join('||')}`;
+    return `${questionText}:::${choices.join("||")}`;
   }
 
   // --- Main Autopilot Loop ---
@@ -158,17 +192,37 @@
     if (STATE.processing) return;
 
     const buttons = findInteractiveElements();
-    if (buttons.length === 0) return;
+    const sig = buttons.map((b) => b.innerText.trim()).join("|");
+    if (sig !== STATE.lastSig) {
+      STATE.lastSig = sig;
+      console.debug(
+        "[f-albert] buttons seen:",
+        buttons.map((b) => b.innerText.trim()),
+      );
+    }
+    if (buttons.length === 0) {
+      STATE.singleText = null;
+      return;
+    }
+    if (buttons.length !== 1) STATE.singleText = null;
 
     // CASE 1: Single Continuation Button (Dialogue Mode)
     if (buttons.length === 1) {
       const btn = buttons[0];
       const text = btn.innerText.trim();
 
-      if (CONTINUATION_RE.test(text) && CONFIG.autoDialogue) {
+      // A lone reply bubble (e.g. "Granny's Duck Pie Recipe?") is also dialogue:
+      // accept any single button once it has been stable for 2 consecutive ticks
+      // (avoids clicking a quiz option that is still rendering its siblings).
+      STATE.singleCount =
+        STATE.singleText === text ? (STATE.singleCount || 0) + 1 : 1;
+      STATE.singleText = text;
+      const stable = STATE.singleCount >= 2;
+
+      if ((CONTINUATION_RE.test(text) || stable) && CONFIG.autoDialogue) {
         STATE.processing = true;
         const delay = getJitterDelay();
-        addLog(`Advancing dialogue ("${text}")...`, '#ffd54f');
+        addLog(`Advancing dialogue ("${text}")...`, "#ffd54f");
 
         await sleep(delay);
         const liveButtons = findInteractiveElements();
@@ -182,33 +236,40 @@
 
     // CASE 2: Multi-choice Quiz Question
     if (buttons.length >= 2) {
-      const choices = buttons.map(b => b.innerText.trim());
+      const choices = buttons.map((b) => b.innerText.trim());
       const questionText = getLatestAlbertMessage();
       const questionHash = getScreenHash(questionText, choices);
 
       if (questionHash === STATE.lastQuestionHash) return;
 
-      const isQuiz = choices.every(c => c.length > 2) && !choices.some(c => /sound/i.test(c));
+      const isQuiz =
+        choices.every((c) => c.length > 2) &&
+        !choices.some((c) => /sound/i.test(c));
       if (!isQuiz) return;
 
       STATE.processing = true;
       STATE.lastQuestionHash = questionHash;
-      addLog(`Sending quiz question (${choices.length} options) to Pi...`, '#80d8ff');
+      addLog(
+        `Sending quiz question (${choices.length} options) to Pi...`,
+        "#80d8ff",
+      );
 
-      buttons.forEach(b => b.classList.add('fa-scan'));
+      buttons.forEach((b) => b.classList.add("fa-scan"));
 
       if (STATE.connected && STATE.ws?.readyState === WebSocket.OPEN) {
-        STATE.ws.send(JSON.stringify({
-          type: 'solve',
-          id: questionHash,
-          question: questionText,
-          choices: choices,
-        }));
+        STATE.ws.send(
+          JSON.stringify({
+            type: "solve",
+            id: questionHash,
+            question: questionText,
+            choices: choices,
+          }),
+        );
       } else {
         solveViaRest(questionText, choices)
-          .then(data => handleAnswerResponse({ ...data, id: questionHash }))
-          .catch(err => {
-            addLog(`Error solving: ${err.message}`, '#ff5252');
+          .then((data) => handleAnswerResponse({ ...data, id: questionHash }))
+          .catch((err) => {
+            addLog(`Error solving: ${err.message}`, "#ff5252");
             STATE.lastQuestionHash = null; // Clear lock to allow retry
             unlock(0);
           });
@@ -218,8 +279,8 @@
 
   async function handleAnswerResponse(data) {
     // 1. Validate response status
-    if (data.status !== 'success' || typeof data.choice_index !== 'number') {
-      addLog(`Failed to solve: ${data.error || 'Unknown error'}`, '#ff5252');
+    if (data.status !== "success" || typeof data.choice_index !== "number") {
+      addLog(`Failed to solve: ${data.error || "Unknown error"}`, "#ff5252");
       STATE.lastQuestionHash = null; // Allow retry on failure
       unlock(0);
       return;
@@ -228,20 +289,29 @@
     // 2. Cross-screen transition check: ensure screen hasn't changed while solving
     const currentButtons = findInteractiveElements();
     const currentText = getLatestAlbertMessage();
-    const currentHash = getScreenHash(currentText, currentButtons.map(b => b.innerText.trim()));
+    const currentHash = getScreenHash(
+      currentText,
+      currentButtons.map((b) => b.innerText.trim()),
+    );
 
     if (data.id && data.id !== currentHash) {
-      addLog('Screen transitioned during solve. Discarded stale answer.', '#ffb74d');
+      addLog(
+        "Screen transitioned during solve. Discarded stale answer.",
+        "#ffb74d",
+      );
       unlock(0);
       return;
     }
 
     // 3. Highlight choice
-    addLog(`Pi chose [${data.choice_index}]: "${data.choice_text?.slice(0, 25)}..."`, '#69f0ae');
+    addLog(
+      `Pi chose [${data.choice_index}]: "${data.choice_text?.slice(0, 25)}..."`,
+      "#69f0ae",
+    );
     currentButtons.forEach((b, i) => {
-      b.classList.remove('fa-scan');
-      b.classList.toggle('fa-pick', i === data.choice_index);
-      b.classList.toggle('fa-dim', i !== data.choice_index);
+      b.classList.remove("fa-scan");
+      b.classList.toggle("fa-pick", i === data.choice_index);
+      b.classList.toggle("fa-dim", i !== data.choice_index);
     });
 
     // 4. Click & Confirm
@@ -254,19 +324,24 @@
 
       if (targetBtn && targetBtn.isConnected) {
         targetBtn.click();
-        addLog(`Clicked answer! (${data.reason || 'Optimal'})`, '#b9f6ca');
+        addLog(`Clicked answer! (${data.reason || "Optimal"})`, "#b9f6ca");
 
         await sleep(600);
-        const confirmBtn = Array.from(document.querySelectorAll('button'))
-          .find(b => isVisible(b) && /\b(submit|confirmer|validate|valider|ok|done)\b/i.test(b.innerText.trim()));
+        const confirmBtn = Array.from(document.querySelectorAll("button")).find(
+          (b) =>
+            isVisible(b) &&
+            /\b(submit|confirmer|validate|valider|ok|done)\b/i.test(
+              b.innerText.trim(),
+            ),
+        );
         if (confirmBtn && confirmBtn.isConnected) {
           confirmBtn.click();
         }
       } else {
-        addLog('Target button detached before click', '#ff5252');
+        addLog("Target button detached before click", "#ff5252");
       }
     } else {
-      addLog(`Assist Mode: highlighted choice ${data.choice_index}`, '#ffd740');
+      addLog(`Assist Mode: highlighted choice ${data.choice_index}`, "#ffd740");
     }
 
     unlock(1000);
@@ -274,10 +349,10 @@
 
   // --- Floating Control HUD UI ---
   function injectHud() {
-    if (document.getElementById('f-albert-hud')) return;
+    if (document.getElementById("f-albert-hud")) return;
 
-    const hud = document.createElement('div');
-    hud.id = 'f-albert-hud';
+    const hud = document.createElement("div");
+    hud.id = "f-albert-hud";
     hud.innerHTML = `
       <div id="f-albert-header">
         <span id="f-albert-dot">●</span>
@@ -287,11 +362,11 @@
       </div>
       <div id="f-albert-body">
         <label class="f-albert-toggle">
-          <input type="checkbox" id="f-albert-auto-dialogue" ${CONFIG.autoDialogue ? 'checked' : ''}>
+          <input type="checkbox" id="f-albert-auto-dialogue" ${CONFIG.autoDialogue ? "checked" : ""}>
           <span>Auto-Dialogue (Clicks "So…")</span>
         </label>
         <label class="f-albert-toggle">
-          <input type="checkbox" id="f-albert-auto-answer" ${CONFIG.autoAnswer ? 'checked' : ''}>
+          <input type="checkbox" id="f-albert-auto-answer" ${CONFIG.autoAnswer ? "checked" : ""}>
           <span>Autopilot (Auto-Click Quiz)</span>
         </label>
         <div style="font-size: 11px; margin-top: 4px; color: #888; display: flex; justify-content: space-between;">
@@ -302,7 +377,7 @@
       </div>
     `;
 
-    const style = document.createElement('style');
+    const style = document.createElement("style");
     style.textContent = `
       #f-albert-hud {
         position: fixed;
@@ -359,32 +434,38 @@
     document.body.appendChild(hud);
 
     function bindToggle(id, key, label) {
-      document.getElementById(id).addEventListener('change', e => {
+      document.getElementById(id).addEventListener("change", (e) => {
         CONFIG[key] = e.target.checked;
         GM_setValue(key, CONFIG[key]);
-        addLog(`${label}: ${CONFIG[key] ? 'ON' : 'OFF'}`);
+        addLog(`${label}: ${CONFIG[key] ? "ON" : "OFF"}`);
       });
     }
 
-    bindToggle('f-albert-auto-dialogue', 'autoDialogue', 'Auto-Dialogue');
-    bindToggle('f-albert-auto-answer', 'autoAnswer', 'Autopilot');
+    bindToggle("f-albert-auto-dialogue", "autoDialogue", "Auto-Dialogue");
+    bindToggle("f-albert-auto-answer", "autoAnswer", "Autopilot");
 
     let minimized = false;
-    document.getElementById('f-albert-min-btn').addEventListener('click', () => {
-      minimized = !minimized;
-      document.getElementById('f-albert-body').style.display = minimized ? 'none' : 'flex';
-      document.getElementById('f-albert-min-btn').textContent = minimized ? '+' : '−';
-    });
+    document
+      .getElementById("f-albert-min-btn")
+      .addEventListener("click", () => {
+        minimized = !minimized;
+        document.getElementById("f-albert-body").style.display = minimized
+          ? "none"
+          : "flex";
+        document.getElementById("f-albert-min-btn").textContent = minimized
+          ? "+"
+          : "−";
+      });
   }
 
   function updateHudStatus(connected) {
-    const dot = document.getElementById('f-albert-dot');
-    const status = document.getElementById('f-albert-status');
+    const dot = document.getElementById("f-albert-dot");
+    const status = document.getElementById("f-albert-status");
     if (!dot || !status) return;
 
-    dot.style.color = connected ? '#00e676' : '#ff5252';
-    status.textContent = connected ? 'Pi Online' : 'Pi Offline';
-    status.style.color = connected ? '#00e676' : '#ff5252';
+    dot.style.color = connected ? "#00e676" : "#ff5252";
+    status.textContent = connected ? "Pi Online" : "Pi Offline";
+    status.style.color = connected ? "#00e676" : "#ff5252";
   }
 
   function init() {
@@ -394,8 +475,8 @@
     setInterval(checkAndAct, 800);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
   } else {
     init();
   }
