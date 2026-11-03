@@ -34,17 +34,59 @@
 
 ---
 
-## 🚀 Quick Start
+## 📋 Requirements
 
-### 1. Start the local daemon
-In a dedicated terminal tab:
+| Requirement | Why | Check |
+|---|---|---|
+| **Node.js ≥ 18** | Runs the local daemon | `node -v` |
+| **Pi CLI** on your `PATH`, already authenticated | The daemon shells out to `pi -p` to answer quizzes | `pi --version` |
+| **Tampermonkey** or **Violentmonkey** (Chrome, Edge, Firefox, Brave…) | Runs the userscript on `app.tryriot.com` | Extension icon visible |
+| A TryRiot account with a mission available | The thing being automated | — |
+
+> Chrome/Edge users: if the extension does not run scripts, enable **Developer mode** on `chrome://extensions` (required by recent Chromium builds for userscript managers).
+
+---
+
+## 🚀 Installation
+
+### 1. Get the code and install dependencies
+
+```bash
+cd /home/bdebotte/Documents/projects/dejamobile/debotte/f-albert
+npm install
+```
+
+### 2. Verify Pi works (optional but recommended)
+
+```bash
+npm run test:solve
+```
+
+You should get a JSON answer such as `{ "choice_index": 0, ... }` ("An email scam"). If this fails, fix your `pi` install/login first — the userscript cannot solve quizzes without it.
+
+### 3. Install the userscript
+
+1. Click the Tampermonkey icon → **Create a new script**.
+2. Delete the template, then paste the full contents of [`userscript/f-albert.user.js`](userscript/f-albert.user.js).
+3. Save with **Ctrl + S** and make sure the script is **enabled** (green toggle in the Tampermonkey dashboard).
+
+**Updating:** after any change to `f-albert.user.js` (or `git pull`), paste the new contents over the old script, save, and **reload the TryRiot tab**. The version is shown in the script header (`@version`).
+
+---
+
+## ▶️ Usage
+
+### 1. Start the daemon
+
+In a dedicated terminal tab (keep it open while you work):
 
 ```bash
 cd /home/bdebotte/Documents/projects/dejamobile/debotte/f-albert
 npm start
 ```
 
-You should see:
+Expected output:
+
 ```text
 ==================================================
            ⚡ f-albert TryRiot Daemon ⚡           
@@ -56,38 +98,70 @@ You should see:
 ==================================================
 ```
 
-### 2. Install the Userscript
-1. Open your browser with **Tampermonkey** or **Violentmonkey**.
-2. Click **Create a new script**.
-3. Copy and paste the contents of [`userscript/f-albert.user.js`](userscript/f-albert.user.js).
-4. Save the script (**Ctrl + S**).
+The daemon binds to `127.0.0.1` only — it is never exposed to your network.
 
-### 3. Open TryRiot
-1. Navigate to [`https://app.tryriot.com/mission`](https://app.tryriot.com/mission).
-2. Look at the bottom-right corner: you will see the **f-albert** HUD with a **🟢 Pi Online** indicator.
+### 2. Open TryRiot
+
+1. Go to [`https://app.tryriot.com/mission`](https://app.tryriot.com/mission) and log in.
+2. A **f-albert HUD** appears in the bottom-right corner. The indicator should read **🟢 Pi Online**.
+   - 🔴 *Pi Offline* → the daemon is not running (see [Troubleshooting](#-troubleshooting)).
 3. Start or resume any course or evaluation mission.
-4. Watch Albert's dialogue and quiz questions solve themselves automatically!
+
+### 3. Let it run, or assist
+
+- **Hands-off:** leave **Auto-Dialogue** and **Autopilot** both checked. f-albert advances Albert's dialogue and answers quizzes by itself, with a random 1–4 s human-like delay between actions.
+- **Assist mode:** uncheck **Autopilot**. Quiz options are scanned and the recommended answer is highlighted in green (with the rationale in the HUD log), but *you* click it.
+- **Manual mode:** uncheck both toggles to pause everything without closing the tab.
+
+Toggle states are saved (via `GM_setValue`) and survive page reloads.
 
 ---
 
 ## 🎛️ HUD Controls
 
-The floating widget in the bottom-right corner provides real-time toggles:
-- **Auto-Dialogue:** Toggles auto-clicking single continuation buttons (*"So…?"*, *"Continue"*).
-- **Autopilot:**
-  - **Checked:** Automatically selects and confirms the answer.
-  - **Unchecked (Assist Mode):** Highlights the correct answer in green with a soft glow and logs the explanation, but does not click.
-- **`−` / `+` button:** Minimizes the HUD into a compact badge.
+| Control | Effect |
+|---|---|
+| **Auto-Dialogue** | Auto-clicks a lone button on screen: continuation words (*"So…?"*, *"Continue"*, *"Got it"*, *"Next"*…) immediately, and any other single reply bubble (e.g. *"Granny’s Duck Pie Recipe?"*) once it has been stable for ~2 scans. |
+| **Autopilot** | **On:** selects the answer chosen by Pi and confirms it (*Submit / Valider / OK…*). **Off (Assist):** only highlights the choice. |
+| **`−` / `+`** | Collapses/expands the HUD. |
+| **Log panel** | Last 8 events: dialogue advances, questions sent, Pi's choice and reason, errors. |
+
+Colour legend on quiz options: cyan glow = being analysed, **green** = Pi's pick, dimmed = rejected.
 
 ---
 
-## 🧪 Testing the Solver CLI
+## 🛠️ Configuration
 
-You can verify that the Pi solver works directly from your terminal anytime:
+| Setting | Where | Default |
+|---|---|---|
+| Daemon port | `PORT=9000 npm start` (env var) | `8765` |
+| Pi timeout per question | `timeoutMs` in `solver.js` | `20000` ms |
+| Jitter delay | `minDelayMs` / `maxDelayMs` in the userscript `CONFIG` | `1000` / `4000` ms |
 
-```bash
-npm run test:solve
-```
+> If you change the port, also update `wsUrl` and `httpUrl` in the userscript `CONFIG`.
+
+---
+
+## 🩺 Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| HUD missing | Script disabled, wrong `@match`, or page not reloaded. Check Tampermonkey shows the script running on the tab. |
+| 🔴 **Pi Offline** / *"Daemon offline! Run npm start"* | Start the daemon (`npm start`) and check the port: `ss -ltn \| grep 8765`. The HUD reconnects automatically every 3 s. |
+| Daemon check | Open `http://127.0.0.1:8765/health` in the browser — it should respond. |
+| Quiz is never answered / *"Failed to solve"* in HUD | Run `npm run test:solve`. Make sure `pi` is on `PATH` for the shell that started the daemon and is logged in. Corporate gateway models need the VPN. |
+| A button is not clicked | Open DevTools (**F12**), set the console level to include **Verbose**, and look for `[f-albert] buttons seen:` lines. They show exactly which buttons the script sees. Also confirm **Auto-Dialogue** is on. |
+| *"Screen transitioned during solve. Discarded stale answer."* | Normal: the page moved on while Pi was thinking. The next scan retries. |
+| Clicks do nothing though the log says "Clicked" | The app may need pointer events instead of `.click()`; report the console output. |
+
+---
+
+## 🔒 Privacy & Notes
+
+- Everything stays on your machine: browser ⇄ `127.0.0.1` daemon ⇄ one-shot `pi` process. No API keys are stored in the browser.
+- Each question spawns an ephemeral `pi --no-session --no-tools --no-extensions` call, so your interactive Pi sessions are untouched.
+- Solved questions are cached in memory until the daemon restarts.
+- Use only where automation of training content is permitted by your organisation and TryRiot's terms.
 
 ---
 
