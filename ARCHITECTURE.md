@@ -1,4 +1,4 @@
-# Architecture Decision: f-albert TryRiot Autopilot
+# Architecture Decision: AuraFarmer TryRiot Autopilot
 
 ## Problem Statement
 How might we automatically and safely complete TryRiot cybersecurity training modules with zero user credential leakage, zero context/token pollution in interactive Pi sessions, and realistic human-like pacing to avoid anomalous telemetry flags?

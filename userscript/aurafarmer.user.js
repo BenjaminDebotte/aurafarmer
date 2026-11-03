@@ -1,6 +1,6 @@
 // ==UserScript==
-// @name         f-albert: TryRiot Autopilot & Assistant
-// @namespace    https://github.com/bdebotte/f-albert
+// @name         AuraFarmer: TryRiot Autopilot & Assistant
+// @namespace    https://github.com/bdebotte/aurafarmer
 // @version      1.1.2
 // @description  Automated solver and autopilot for TryRiot training missions powered by local Pi engine
 // @match        https://app.tryriot.com/*
@@ -59,7 +59,7 @@
   }
 
   function renderHudLog() {
-    const container = document.getElementById("f-albert-log");
+    const container = document.getElementById("aurafarmer-log");
     if (!container) return;
     container.replaceChildren();
 
@@ -95,7 +95,7 @@
       STATE.ws.onopen = () => {
         STATE.connected = true;
         updateHudStatus(true);
-        addLog("Connected to f-albert daemon", "#00e676");
+        addLog("Connected to AuraFarmer daemon", "#00e676");
       };
 
       STATE.ws.onmessage = (event) => {
@@ -105,7 +105,7 @@
             handleAnswerResponse(data);
           }
         } catch (e) {
-          console.error("[f-albert] WS parse error:", e);
+          console.error("[AuraFarmer] WS parse error:", e);
         }
       };
 
@@ -132,8 +132,8 @@
         addLog('Daemon offline! Run "npm start"', "#ff5252");
         if (typeof GM_notification === "function") {
           GM_notification({
-            title: "⚡ f-albert Daemon Offline",
-            text: 'Run "npm start" in the f-albert project directory to enable the Pi AI solver.',
+            title: "⚡ AuraFarmer Daemon Offline",
+            text: 'Run "npm start" in the AuraFarmer project directory to enable the Pi AI solver.',
             timeout: 7000,
           });
         }
@@ -157,10 +157,10 @@
       document.querySelectorAll('button, [role="button"]'),
     ).filter(
       (el) =>
-        !el.closest("#f-albert-hud") &&
+        !el.closest("#aurafarmer-hud") &&
         isVisible(el) &&
         el.innerText?.trim() &&
-        !/Disable sound|Send|f-albert/i.test(el.innerText),
+        !/Disable sound|Send|aurafarmer/i.test(el.innerText),
     );
   }
 
@@ -174,7 +174,7 @@
         (el) =>
           isVisible(el) &&
           el.innerText?.trim().length > 10 &&
-          !/f-albert|Disable sound/i.test(el.innerText),
+          !/aurafarmer|Disable sound/i.test(el.innerText),
       )
       .map((el) => el.innerText.trim());
     return (
@@ -196,7 +196,7 @@
     if (sig !== STATE.lastSig) {
       STATE.lastSig = sig;
       console.debug(
-        "[f-albert] buttons seen:",
+        "[AuraFarmer] buttons seen:",
         buttons.map((b) => b.innerText.trim()),
       );
     }
@@ -349,37 +349,37 @@
 
   // --- Floating Control HUD UI ---
   function injectHud() {
-    if (document.getElementById("f-albert-hud")) return;
+    if (document.getElementById("aurafarmer-hud")) return;
 
     const hud = document.createElement("div");
-    hud.id = "f-albert-hud";
+    hud.id = "aurafarmer-hud";
     hud.innerHTML = `
-      <div id="f-albert-header">
-        <span id="f-albert-dot">●</span>
-        <strong style="letter-spacing: 0.5px;">f-albert</strong>
-        <span id="f-albert-status">Connecting...</span>
-        <button id="f-albert-min-btn">−</button>
+      <div id="aurafarmer-header">
+        <span id="aurafarmer-dot">●</span>
+        <strong style="letter-spacing: 0.5px;">AuraFarmer</strong>
+        <span id="aurafarmer-status">Connecting...</span>
+        <button id="aurafarmer-min-btn">−</button>
       </div>
-      <div id="f-albert-body">
-        <label class="f-albert-toggle">
-          <input type="checkbox" id="f-albert-auto-dialogue" ${CONFIG.autoDialogue ? "checked" : ""}>
+      <div id="aurafarmer-body">
+        <label class="aurafarmer-toggle">
+          <input type="checkbox" id="aurafarmer-auto-dialogue" ${CONFIG.autoDialogue ? "checked" : ""}>
           <span>Auto-Dialogue (Clicks "So…")</span>
         </label>
-        <label class="f-albert-toggle">
-          <input type="checkbox" id="f-albert-auto-answer" ${CONFIG.autoAnswer ? "checked" : ""}>
+        <label class="aurafarmer-toggle">
+          <input type="checkbox" id="aurafarmer-auto-answer" ${CONFIG.autoAnswer ? "checked" : ""}>
           <span>Autopilot (Auto-Click Quiz)</span>
         </label>
         <div style="font-size: 11px; margin-top: 4px; color: #888; display: flex; justify-content: space-between;">
           <span>Delay: 1.0s - 4.0s jitter</span>
           <span style="color: #64b5f6;">Pi Engine</span>
         </div>
-        <div id="f-albert-log"></div>
+        <div id="aurafarmer-log"></div>
       </div>
     `;
 
     const style = document.createElement("style");
     style.textContent = `
-      #f-albert-hud {
+      #aurafarmer-hud {
         position: fixed;
         bottom: 18px;
         right: 18px;
@@ -396,7 +396,7 @@
         overflow: hidden;
         user-select: none;
       }
-      #f-albert-header {
+      #aurafarmer-header {
         display: flex;
         align-items: center;
         padding: 8px 12px;
@@ -404,14 +404,14 @@
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         gap: 6px;
       }
-      #f-albert-dot { font-size: 14px; color: #ff5252; }
-      #f-albert-status { font-size: 11px; color: #aaa; flex: 1; }
-      #f-albert-min-btn { background: transparent; border: none; color: #aaa; cursor: pointer; font-size: 16px; padding: 0 4px; }
-      #f-albert-min-btn:hover { color: #fff; }
-      #f-albert-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-      .f-albert-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
-      .f-albert-toggle input { cursor: pointer; }
-      #f-albert-log {
+      #aurafarmer-dot { font-size: 14px; color: #ff5252; }
+      #aurafarmer-status { font-size: 11px; color: #aaa; flex: 1; }
+      #aurafarmer-min-btn { background: transparent; border: none; color: #aaa; cursor: pointer; font-size: 16px; padding: 0 4px; }
+      #aurafarmer-min-btn:hover { color: #fff; }
+      #aurafarmer-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .aurafarmer-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
+      .aurafarmer-toggle input { cursor: pointer; }
+      #aurafarmer-log {
         margin-top: 4px;
         padding: 6px;
         background: rgba(0, 0, 0, 0.4);
@@ -441,26 +441,26 @@
       });
     }
 
-    bindToggle("f-albert-auto-dialogue", "autoDialogue", "Auto-Dialogue");
-    bindToggle("f-albert-auto-answer", "autoAnswer", "Autopilot");
+    bindToggle("aurafarmer-auto-dialogue", "autoDialogue", "Auto-Dialogue");
+    bindToggle("aurafarmer-auto-answer", "autoAnswer", "Autopilot");
 
     let minimized = false;
     document
-      .getElementById("f-albert-min-btn")
+      .getElementById("aurafarmer-min-btn")
       .addEventListener("click", () => {
         minimized = !minimized;
-        document.getElementById("f-albert-body").style.display = minimized
+        document.getElementById("aurafarmer-body").style.display = minimized
           ? "none"
           : "flex";
-        document.getElementById("f-albert-min-btn").textContent = minimized
+        document.getElementById("aurafarmer-min-btn").textContent = minimized
           ? "+"
           : "−";
       });
   }
 
   function updateHudStatus(connected) {
-    const dot = document.getElementById("f-albert-dot");
-    const status = document.getElementById("f-albert-status");
+    const dot = document.getElementById("aurafarmer-dot");
+    const status = document.getElementById("aurafarmer-status");
     if (!dot || !status) return;
 
     dot.style.color = connected ? "#00e676" : "#ff5252";

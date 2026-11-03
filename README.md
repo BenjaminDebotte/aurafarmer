@@ -1,4 +1,4 @@
-# ⚡ f-albert
+# ⚡ AuraFarmer
 
 > Autonomous solver and assistant for **TryRiot** (`app.tryriot.com`) training missions powered by your local **Pi** engine.
 
@@ -8,7 +8,7 @@
 
 1. **Auto-Dialogue:** Automatically clicks through Albert's conversational chat bubbles (*"So…? 🤔"*, *"Continue"*, *"Got it"*, *"Next"*) with randomized human-like jitter delays (1.2s - 2.2s).
 2. **AI Quiz Solver:** When a multiple-choice question appears, extracts the question and options, sends them to a local daemon that queries **Pi**, highlights the optimal security choice, and clicks/submits it.
-3. **Assist Mode (Optional):** If Autopilot is toggled off, `f-albert` operates as a visual assistant — highlighting the recommended answer in green with rationale, letting you review and click manually.
+3. **Assist Mode (Optional):** If Autopilot is toggled off, `AuraFarmer` operates as a visual assistant — highlighting the recommended answer in green with rationale, letting you review and click manually.
 4. **Zero Context Pollution:** Uses ephemeral `pi --no-session --no-tools --no-extensions -p` calls. It never touches your interactive Pi coding sessions, saves zero session files, and requires no third-party API keys in browser storage.
 5. **In-Memory Caching:** Questions previously solved are cached in memory so repeat scenarios resolve in 0ms.
 
@@ -18,9 +18,9 @@
 
 ```
 ┌──────────────────────────────────────┐          WebSocket / HTTP         ┌─────────────────────────────────────┐
-│       Browser (app.tryriot.com)      │ ─── ws://127.0.0.1:8765 ────────> │        f-albert Daemon (Node)       │
+│       Browser (app.tryriot.com)      │ ─── ws://127.0.0.1:8765 ────────> │       AuraFarmer Daemon (Node)      │
 │                                      │                                   │                                     │
-│  Tampermonkey: f-albert.user.js      │ <── { choice_index, reason } ──── │  server.js + solver.js              │
+│  Tampermonkey: aurafarmer.user.js    │ <── { choice_index, reason } ──── │  server.js + solver.js              │
 │  - Floating HUD Control              │                                   └──────────────────┬──────────────────┘
 │  - DOM Dialogue & Quiz Scraper       │                                                      │
 │  - Human jitter clicker              │                                                      │ One-shot ephemeral query
@@ -52,7 +52,7 @@
 ### 1. Get the code and install dependencies
 
 ```bash
-cd /home/bdebotte/Documents/projects/dejamobile/debotte/f-albert
+cd /home/bdebotte/Documents/projects/dejamobile/debotte/aurafarmer
 npm install
 ```
 
@@ -67,10 +67,10 @@ You should get a JSON answer such as `{ "choice_index": 0, ... }` ("An email sca
 ### 3. Install the userscript
 
 1. Click the Tampermonkey icon → **Create a new script**.
-2. Delete the template, then paste the full contents of [`userscript/f-albert.user.js`](userscript/f-albert.user.js).
+2. Delete the template, then paste the full contents of [`userscript/aurafarmer.user.js`](userscript/aurafarmer.user.js).
 3. Save with **Ctrl + S** and make sure the script is **enabled** (green toggle in the Tampermonkey dashboard).
 
-**Updating:** after any change to `f-albert.user.js` (or `git pull`), paste the new contents over the old script, save, and **reload the TryRiot tab**. The version is shown in the script header (`@version`).
+**Updating:** after any change to `aurafarmer.user.js` (or `git pull`), paste the new contents over the old script, save, and **reload the TryRiot tab**. The version is shown in the script header (`@version`).
 
 ---
 
@@ -81,7 +81,7 @@ You should get a JSON answer such as `{ "choice_index": 0, ... }` ("An email sca
 In a dedicated terminal tab (keep it open while you work):
 
 ```bash
-cd /home/bdebotte/Documents/projects/dejamobile/debotte/f-albert
+cd /home/bdebotte/Documents/projects/dejamobile/debotte/aurafarmer
 npm start
 ```
 
@@ -89,7 +89,7 @@ Expected output:
 
 ```text
 ==================================================
-           ⚡ f-albert TryRiot Daemon ⚡           
+         ⚡ AuraFarmer TryRiot Daemon ⚡         
 ==================================================
   Engine:     Pi CLI (--no-session --no-tools)
   HTTP API:   http://127.0.0.1:8765/solve
@@ -103,13 +103,13 @@ The daemon binds to `127.0.0.1` only — it is never exposed to your network.
 ### 2. Open TryRiot
 
 1. Go to [`https://app.tryriot.com/mission`](https://app.tryriot.com/mission) and log in.
-2. A **f-albert HUD** appears in the bottom-right corner. The indicator should read **🟢 Pi Online**.
+2. A **AuraFarmer HUD** appears in the bottom-right corner. The indicator should read **🟢 Pi Online**.
    - 🔴 *Pi Offline* → the daemon is not running (see [Troubleshooting](#-troubleshooting)).
 3. Start or resume any course or evaluation mission.
 
 ### 3. Let it run, or assist
 
-- **Hands-off:** leave **Auto-Dialogue** and **Autopilot** both checked. f-albert advances Albert's dialogue and answers quizzes by itself, with a random 1–4 s human-like delay between actions.
+- **Hands-off:** leave **Auto-Dialogue** and **Autopilot** both checked. AuraFarmer advances Albert's dialogue and answers quizzes by itself, with a random 1–4 s human-like delay between actions.
 - **Assist mode:** uncheck **Autopilot**. Quiz options are scanned and the recommended answer is highlighted in green (with the rationale in the HUD log), but *you* click it.
 - **Manual mode:** uncheck both toggles to pause everything without closing the tab.
 
@@ -150,7 +150,7 @@ Colour legend on quiz options: cyan glow = being analysed, **green** = Pi's pick
 | 🔴 **Pi Offline** / *"Daemon offline! Run npm start"* | Start the daemon (`npm start`) and check the port: `ss -ltn \| grep 8765`. The HUD reconnects automatically every 3 s. |
 | Daemon check | Open `http://127.0.0.1:8765/health` in the browser — it should respond. |
 | Quiz is never answered / *"Failed to solve"* in HUD | Run `npm run test:solve`. Make sure `pi` is on `PATH` for the shell that started the daemon and is logged in. Corporate gateway models need the VPN. |
-| A button is not clicked | Open DevTools (**F12**), set the console level to include **Verbose**, and look for `[f-albert] buttons seen:` lines. They show exactly which buttons the script sees. Also confirm **Auto-Dialogue** is on. |
+| A button is not clicked | Open DevTools (**F12**), set the console level to include **Verbose**, and look for `[AuraFarmer] buttons seen:` lines. They show exactly which buttons the script sees. Also confirm **Auto-Dialogue** is on. |
 | *"Screen transitioned during solve. Discarded stale answer."* | Normal: the page moved on while Pi was thinking. The next scan retries. |
 | Clicks do nothing though the log says "Clicked" | The app may need pointer events instead of `.click()`; report the console output. |
 
@@ -168,11 +168,11 @@ Colour legend on quiz options: cyan glow = being analysed, **green** = Pi's pick
 ## 📂 Project Structure
 
 ```
-f-albert/
+aurafarmer/
 ├── package.json               # Node.js project manifest & ws dependency
 ├── server.js                  # WebSocket & REST bridge on 127.0.0.1:8765
 ├── solver.js                  # Pi subprocess caller with JSON parsing & caching
 ├── userscript/
-│   └── f-albert.user.js       # Tampermonkey userscript with DOM automation & HUD
+│   └── aurafarmer.user.js     # Tampermonkey userscript with DOM automation & HUD
 └── README.md                  # Documentation and usage guide
 ```

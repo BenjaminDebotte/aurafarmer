@@ -1,5 +1,5 @@
 {
-  "name": "f-albert",
+  "name": "aurafarmer",
   "version": "1.0.0",
   "description": "Autonomous solver and assistant for TryRiot training missions using local Pi engine",
   "type": "module",

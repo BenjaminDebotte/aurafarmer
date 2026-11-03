@@ -51,7 +51,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || HOST}`);
 
   if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-    return sendJson(res, 200, { status: "ok", service: "f-albert", engine: "pi" });
+    return sendJson(res, 200, { status: "ok", service: "aurafarmer", engine: "pi" });
   }
 
   if (req.method === "POST" && url.pathname === "/solve") {
@@ -93,7 +93,7 @@ wss.on("connection", (ws, req) => {
 
   ws.send(JSON.stringify({
     type: "connected",
-    message: "f-albert Pi Solver Bridge active",
+    message: "AuraFarmer Pi Solver Bridge active",
     timestamp: Date.now(),
   }));
 
@@ -107,7 +107,7 @@ wss.on("connection", (ws, req) => {
 
       if (payload.type === "solve") {
         const { id, question, choices } = payload;
-        console.log(`\n\x1b[36m[f-albert] Solving ID [${id ? id.slice(0, 16) : "n/a"}...]\x1b[0m`);
+        console.log(`\n\x1b[36m[AuraFarmer] Solving ID [${id ? id.slice(0, 16) : "n/a"}...]\x1b[0m`);
         console.log(`  Q: ${question?.slice(0, 70)}...`);
         const outcome = await handleSolve(question, choices);
         ws.send(JSON.stringify({ type: "answer", id, ...outcome }));
@@ -124,7 +124,7 @@ wss.on("connection", (ws, req) => {
 
 server.listen(PORT, HOST, () => {
   console.log("==================================================");
-  console.log("           ⚡ f-albert TryRiot Daemon ⚡           ");
+  console.log("         ⚡ AuraFarmer TryRiot Daemon ⚡         ");
   console.log("==================================================");
   console.log(`  Engine:     Pi CLI (--no-session --no-tools)`);
   console.log(`  Origin:     Restricted to https://app.tryriot.com`);
