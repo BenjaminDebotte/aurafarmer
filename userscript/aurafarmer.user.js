@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AuraFarmer: TryRiot Autopilot & Assistant
 // @namespace    https://github.com/bdebotte/aurafarmer
-// @version      1.1.2
+// @version      1.2.0
 // @description  Automated solver and autopilot for TryRiot training missions powered by local Pi engine
 // @match        https://app.tryriot.com/*
 // @grant        GM_setValue
@@ -18,6 +18,8 @@
     httpUrl: "http://127.0.0.1:8765/solve",
     autoDialogue: GM_getValue("autoDialogue", true),
     autoAnswer: GM_getValue("autoAnswer", true),
+    model: GM_getValue("model", ""), // "" = pi's own default
+    thinking: GM_getValue("thinking", ""), // "" = pi's own default
     minDelayMs: GM_getValue("minDelayMs", 1000),
     maxDelayMs: GM_getValue("maxDelayMs", 4000),
   };
@@ -96,6 +98,7 @@
         STATE.connected = true;
         updateHudStatus(true);
         addLog("Connected to AuraFarmer daemon", "#00e676");
+        STATE.ws.send(JSON.stringify({ type: "models" }));
       };
 
       STATE.ws.onmessage = (event) => {
@@ -103,6 +106,8 @@
           const data = JSON.parse(event.data);
           if (data.type === "answer") {
             handleAnswerResponse(data);
+          } else if (data.type === "models") {
+            populateModelSelectors(data);
           }
         } catch (e) {
           console.error("[AuraFarmer] WS parse error:", e);
@@ -146,7 +151,7 @@
     const res = await fetch(CONFIG.httpUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, choices }),
+      body: JSON.stringify({ question, choices, model: CONFIG.model, thinking: CONFIG.thinking }),
     });
     return await res.json();
   }
@@ -263,6 +268,8 @@
             id: questionHash,
             question: questionText,
             choices: choices,
+            model: CONFIG.model,
+            thinking: CONFIG.thinking,
           }),
         );
       } else {
@@ -369,6 +376,14 @@
           <input type="checkbox" id="aurafarmer-auto-answer" ${CONFIG.autoAnswer ? "checked" : ""}>
           <span>Autopilot (Auto-Click Quiz)</span>
         </label>
+        <label class="aurafarmer-select">
+          <span>Model</span>
+          <select id="aurafarmer-model"><option value="">Pi default</option></select>
+        </label>
+        <label class="aurafarmer-select">
+          <span>Thinking</span>
+          <select id="aurafarmer-thinking"><option value="">Pi default</option></select>
+        </label>
         <div style="font-size: 11px; margin-top: 4px; color: #888; display: flex; justify-content: space-between;">
           <span>Delay: 1.0s - 4.0s jitter</span>
           <span style="color: #64b5f6;">Pi Engine</span>
@@ -411,6 +426,11 @@
       #aurafarmer-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .aurafarmer-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
       .aurafarmer-toggle input { cursor: pointer; }
+      .aurafarmer-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+      .aurafarmer-select select {
+        flex: 1; max-width: 190px; background: #1e1e28; color: #f0f0f0;
+        border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 5px; padding: 2px 4px; font-size: 11px;
+      }
       #aurafarmer-log {
         margin-top: 4px;
         padding: 6px;
@@ -444,6 +464,18 @@
     bindToggle("aurafarmer-auto-dialogue", "autoDialogue", "Auto-Dialogue");
     bindToggle("aurafarmer-auto-answer", "autoAnswer", "Autopilot");
 
+    function bindSelect(id, key, label) {
+      document.getElementById(id).addEventListener("change", (e) => {
+        CONFIG[key] = e.target.value;
+        GM_setValue(key, CONFIG[key]);
+        STATE.lastQuestionHash = null; // let the current question be re-solved with the new settings
+        addLog(`${label}: ${CONFIG[key] || "Pi default"}`);
+      });
+    }
+
+    bindSelect("aurafarmer-model", "model", "Model");
+    bindSelect("aurafarmer-thinking", "thinking", "Thinking");
+
     let minimized = false;
     document
       .getElementById("aurafarmer-min-btn")
@@ -456,6 +488,22 @@
           ? "+"
           : "−";
       });
+  }
+
+  function populateModelSelectors({ models = [], thinking_levels: levels = [] }) {
+    const fill = (id, items, current, defaultLabel) => {
+      const sel = document.getElementById(id);
+      if (!sel) return current;
+      sel.replaceChildren(new Option(defaultLabel, ""));
+      for (const [value, label] of items) sel.add(new Option(label, value));
+      const valid = items.some(([value]) => value === current);
+      sel.value = valid ? current : "";
+      return sel.value;
+    };
+    CONFIG.model = fill("aurafarmer-model", models.map((m) => [m.id, m.thinking ? m.id : `${m.id} (no thinking)`]), CONFIG.model, "Pi default");
+    CONFIG.thinking = fill("aurafarmer-thinking", levels.map((l) => [l, l]), CONFIG.thinking, "Pi default");
+    GM_setValue("model", CONFIG.model);
+    GM_setValue("thinking", CONFIG.thinking);
   }
 
   function updateHudStatus(connected) {

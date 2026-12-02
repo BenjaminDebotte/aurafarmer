@@ -1,6 +1,6 @@
 import http from "node:http";
 import { WebSocketServer } from "ws";
-import { solveQuestion } from "./solver.js";
+import { solveQuestion, listModels, THINKING_LEVELS } from "./solver.js";
 
 const PORT = process.env.PORT || 8765;
 const HOST = "127.0.0.1";
@@ -22,9 +22,10 @@ async function readJson(req, maxBytes = 65536) {
   return JSON.parse(body || "{}");
 }
 
-async function handleSolve(question, choices) {
+async function handleSolve(question, choices, options = {}) {
   try {
-    const result = await solveQuestion(question, choices);
+    const { model, thinking } = options;
+    const result = await solveQuestion(question, choices, { model, thinking });
     return { status: "success", ...result };
   } catch (err) {
     return { status: "error", error: err.message };
@@ -54,6 +55,10 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { status: "ok", service: "aurafarmer", engine: "pi" });
   }
 
+  if (req.method === "GET" && url.pathname === "/models") {
+    return sendJson(res, 200, { status: "success", models: await listModels(), thinking_levels: THINKING_LEVELS });
+  }
+
   if (req.method === "POST" && url.pathname === "/solve") {
     // Origin check for security
     if (origin && !ALLOWED_ORIGINS.has(origin)) {
@@ -61,8 +66,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const { question, choices } = await readJson(req);
-      const outcome = await handleSolve(question, choices);
+      const { question, choices, model, thinking } = await readJson(req);
+      const outcome = await handleSolve(question, choices, { model, thinking });
       return sendJson(res, outcome.status === "success" ? 200 : 400, outcome);
     } catch (err) {
       const statusCode = err.message === "Payload Too Large" ? 413 : 400;
@@ -105,11 +110,19 @@ wss.on("connection", (ws, req) => {
         return ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
       }
 
+      if (payload.type === "models") {
+        return ws.send(JSON.stringify({
+          type: "models",
+          models: await listModels(),
+          thinking_levels: THINKING_LEVELS,
+        }));
+      }
+
       if (payload.type === "solve") {
-        const { id, question, choices } = payload;
+        const { id, question, choices, model, thinking } = payload;
         console.log(`\n\x1b[36m[AuraFarmer] Solving ID [${id ? id.slice(0, 16) : "n/a"}...]\x1b[0m`);
         console.log(`  Q: ${question?.slice(0, 70)}...`);
-        const outcome = await handleSolve(question, choices);
+        const outcome = await handleSolve(question, choices, { model, thinking });
         ws.send(JSON.stringify({ type: "answer", id, ...outcome }));
       }
     } catch (err) {

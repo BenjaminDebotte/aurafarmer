@@ -123,6 +123,8 @@ Toggle states are saved (via `GM_setValue`) and survive page reloads.
 |---|---|
 | **Auto-Dialogue** | Auto-clicks a lone button on screen: continuation words (*"So…?"*, *"Continue"*, *"Got it"*, *"Next"*…) immediately, and any other single reply bubble (e.g. *"Granny’s Duck Pie Recipe?"*) once it has been stable for ~2 scans. |
 | **Autopilot** | **On:** selects the answer chosen by Pi and confirms it (*Submit / Valider / OK…*). **Off (Assist):** only highlights the choice. |
+| **Model** | Dropdown filled from `pi --list-models` via the daemon. *Pi default* uses whatever your Pi settings define. Choice is saved. |
+| **Thinking** | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` (or *Pi default*). Ignored for models without thinking support (marked `(no thinking)`). Saved. |
 | **`−` / `+`** | Collapses/expands the HUD. |
 | **Log panel** | Last 8 events: dialogue advances, questions sent, Pi's choice and reason, errors. |
 
@@ -135,8 +137,12 @@ Colour legend on quiz options: cyan glow = being analysed, **green** = Pi's pick
 | Setting | Where | Default |
 |---|---|---|
 | Daemon port | `PORT=9000 npm start` (env var) | `8765` |
-| Pi timeout per question | `timeoutMs` in `solver.js` | `20000` ms |
+| Default model | `AURAFARMER_MODEL=provider/id npm start` (e.g. `claude/claude-haiku-5-5`) | Pi's own default |
+| Default thinking level | `AURAFARMER_THINKING=low npm start` | Pi's own default |
+| Pi timeout per question | scales with thinking level in `solver.js` (`TIMEOUT_BY_LEVEL`) | 20 s (off) → 180 s (max) |
 | Jitter delay | `minDelayMs` / `maxDelayMs` in the userscript `CONFIG` | `1000` / `4000` ms |
+
+The HUD **Model** / **Thinking** dropdowns override these defaults per request. Tip: for quiz questions a fast model with `low` thinking is usually plenty and answers in ~1–2 s; higher levels are slower.
 
 > If you change the port, also update `wsUrl` and `httpUrl` in the userscript `CONFIG`.
 
